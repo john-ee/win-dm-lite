@@ -1,0 +1,15 @@
+version: "3.9"
+
+services:
+  mdm:
+    build: .
+    container_name: mdm-server
+    ports:
+      - "443:443"
+    volumes:
+      - ./certs:/app/certs      # TLS + CA certs (persisted)
+      - ./data:/app/data        # SQLite database (persisted)
+    environment:
+      - MDM_SERVER_FQDN=mdm.yourdomain.com
+      - DATABASE_URL=sqlite+aiosqlite:////app/data/mdm.db
+    restart: unless-stopped
