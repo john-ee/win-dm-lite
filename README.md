@@ -2,6 +2,8 @@
 
 Custom Windows MDM server implementing MS-MDE2 enrollment and OMA-DM device management over CSP.
 
+**Untested for now - still under construction**
+
 ## Stack
 - **Python 3.12** + **FastAPI** — HTTP layer
 - **lxml** — SyncML / SOAP XML parsing and generation
