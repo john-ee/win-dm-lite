@@ -1,15 +1,21 @@
-version: "3.9"
-
 services:
   mdm:
     build: .
     container_name: mdm-server
     ports:
-      - "443:443"
+      - "6443:443"
     volumes:
       - ./certs:/app/certs      # TLS + CA certs (persisted)
       - ./data:/app/data        # SQLite database (persisted)
     environment:
-      - MDM_SERVER_FQDN=mdm.yourdomain.com
+      - PUID=1002
+      - PGID=100
+      - PYTHONPATH=/app
+      - MDM_SERVER_FQDN=win-dm-lite.local
       - DATABASE_URL=sqlite+aiosqlite:////app/data/mdm.db
+      - CA_CERT_PATH=/app/certs/ca.crt
+      - CA_KEY_PATH=/app/certs/ca.key
+      - TLS_CERT_PATH=/app/certs/server.crt
+      - TLS_KEY_PATH=/app/certs/server.key
+
     restart: unless-stopped

@@ -12,6 +12,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
+# Ensure Python can find local modules (config, core, db, endpoints)
+ENV PYTHONPATH=/app
+
 # Certs and DB volume
 VOLUME ["/app/certs", "/app/data"]
 
@@ -20,5 +23,5 @@ EXPOSE 443
 CMD ["uvicorn", "main:app", \
      "--host", "0.0.0.0", \
      "--port", "443", \
-     "--ssl-keyfile", "./certs/server.key", \
-     "--ssl-certfile", "./certs/server.crt"]
+     "--ssl-keyfile", "/app/certs/server.key", \
+     "--ssl-certfile", "/app/certs/server.crt"]
