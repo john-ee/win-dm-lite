@@ -180,16 +180,23 @@ def parse_enrollment_request(body: bytes) -> dict:
     username = _findtext(root, ".//wsse:Username")
 
     # Additional context Windows sends
-    device_type  = _findtext(root, ".//ac:ContextItem[@Name='DeviceType']/ac:Value")
-    os_edition   = _findtext(root, ".//ac:ContextItem[@Name='OSEdition']/ac:Value")
-    device_name  = _findtext(root, ".//ac:ContextItem[@Name='DeviceName']/ac:Value")
+    device_type = _findtext(root, ".//ac:ContextItem[@Name='DeviceType']/ac:Value")
+    os_edition  = _findtext(root, ".//ac:ContextItem[@Name='OSEdition']/ac:Value")
+    device_name = _findtext(root, ".//ac:ContextItem[@Name='DeviceName']/ac:Value")
+
+    # Hardware device ID — stable across re-enrollments.
+    # Windows sends this as HWDevID in the enrollment context.
+    # Used as the primary device identifier so that re-enrolling the same
+    # machine updates the existing record rather than creating a duplicate.
+    hw_dev_id = _findtext(root, ".//ac:ContextItem[@Name='HWDevID']/ac:Value")
 
     return {
-        "csr_b64":    csr_b64,
-        "username":   username,
+        "csr_b64":     csr_b64,
+        "username":    username,
         "device_type": device_type,
         "os_edition":  os_edition,
         "device_name": device_name,
+        "hw_dev_id":   hw_dev_id,
     }
 
 
@@ -204,7 +211,6 @@ def build_enrollment_response(
       - The CA certificate (for chain validation)
       - The management server URL for future OMA-DM sessions
     """
-    # Convert signed cert PEM → DER → base64
     from cryptography import x509 as cx509
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.backends import default_backend

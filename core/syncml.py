@@ -218,3 +218,52 @@ class SyncMLResponse:
         etree.SubElement(body, "Final")
 
         return etree.tostring(root, xml_declaration=True, encoding="UTF-8", pretty_print=True)
+
+
+@dataclass
+class SyncMLStatus:
+    """
+    Parsed representation of a Status block sent by the device.
+    Windows sends one Status per command the server issued in the previous session.
+
+    cmd_ref:     CmdID of the server command this status refers to
+    cmd:         Command type that was acknowledged (Replace, Add, Get, etc.)
+    status_code: OMA-DM status code — "200" = OK, "500" = error, etc.
+    """
+    cmd_ref: str
+    cmd: str
+    status_code: str
+
+
+def parse_status_blocks(body: bytes) -> list[SyncMLStatus]:
+    """
+    Extract all Status blocks from a device SyncML message.
+
+    Windows sends Status blocks in the session following the one where
+    the server issued commands. Parse these to know whether each CSP
+    policy command was accepted or rejected by the device.
+    """
+    root = etree.fromstring(body)
+    ns = {"s": NS}
+    statuses = []
+
+    body_el = root.find("s:SyncBody", namespaces=ns)
+    if body_el is None:
+        return statuses
+
+    for child in body_el:
+        tag = etree.QName(child.tag).localname
+        if tag == "Status":
+            cmd_ref     = child.findtext("s:CmdRef",  namespaces=ns) or ""
+            cmd         = child.findtext("s:Cmd",     namespaces=ns) or ""
+            status_code = child.findtext("s:Data",    namespaces=ns) or ""
+            # Skip the SyncHdr acknowledgment (CmdRef=0) — that's session-level,
+            # not command-level. We only care about CSP command statuses.
+            if cmd_ref != "0":
+                statuses.append(SyncMLStatus(
+                    cmd_ref=cmd_ref,
+                    cmd=cmd,
+                    status_code=status_code,
+                ))
+
+    return statuses

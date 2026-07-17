@@ -17,5 +17,7 @@ services:
       - CA_KEY_PATH=/app/certs/ca.key
       - TLS_CERT_PATH=/app/certs/server.crt
       - TLS_KEY_PATH=/app/certs/server.key
+      - CA_COMMON_NAME=Win DM Lite CA
+      - CA_ORG=Local Org
 
     restart: unless-stopped

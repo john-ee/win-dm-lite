@@ -1,18 +1,12 @@
 """
 main.py — MDM Server entry point
 
-Starts the FastAPI application and wires up:
-  - CA initialization (generates CA if not present)
-  - Database initialization
-  - All MDM endpoints
-  - A minimal health/status API
-
 Run with:
   uvicorn main:app --host 0.0.0.0 --port 443 \
     --ssl-keyfile ./certs/server.key \
     --ssl-certfile ./certs/server.crt
 
-Or for development (HTTP, non-TLS):
+Or for development (HTTP, no TLS):
   uvicorn main:app --host 0.0.0.0 --port 8080 --reload
 """
 
@@ -20,11 +14,12 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import Response
 
 from config import settings
 from core.ca import ca
-from db.store import init_db, list_devices
+from db.store import init_db, list_devices, get_device_compliance, AsyncSessionLocal
+from db.seed import seed_baseline
 from endpoints.discovery  import router as discovery_router
 from endpoints.policy     import router as policy_router
 from endpoints.enrollment import router as enrollment_router
@@ -44,9 +39,21 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("=== MDM Server starting up ===")
-    ca.initialize()         # Load or generate CA
-    await init_db()         # Create tables
-    logger.info(f"Listening on {settings.mdm_server_fqdn}")
+
+    ca.initialize()      # Load or generate CA keypair
+    await init_db()      # Create tables (idempotent)
+
+    # Seed baseline — inserts 'Win11 Security Core' if not present.
+    # Safe to run on every startup.
+    async with AsyncSessionLocal() as session:
+        await seed_baseline(session)
+
+    # In-memory CmdID → baseline_policy_id map.
+    # Persists across sync sessions within one server run.
+    # Maps device_id → {cmd_id_str: baseline_policy_id}
+    app.state.cmd_policy_map = {}
+
+    logger.info(f"Listening on https://{settings.mdm_server_fqdn}")
     yield
     logger.info("=== MDM Server shutting down ===")
 
@@ -57,28 +64,30 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="MDM Server",
-    description="Custom Windows MDM server — MS-MDE2 + OMA-DM + CSP",
-    version="0.1.0",
+    description="Custom Windows MDM — MS-MDE2 enrollment + OMA-DM CSP delivery",
+    version="0.2.0",
     lifespan=lifespan,
-    docs_url="/admin/docs",   # Swagger UI (useful during development)
+    docs_url="/admin/docs",
     redoc_url=None,
 )
 
-# MDM protocol endpoints
+# MS-MDE2 enrollment endpoints
 app.include_router(discovery_router)
 app.include_router(policy_router)
 app.include_router(enrollment_router)
+
+# OMA-DM management endpoint
 app.include_router(management_router)
 
 
 # ------------------------------------------------------------------
-# Admin / utility routes
+# Admin endpoints
 # ------------------------------------------------------------------
 
 @app.get("/health")
 async def health():
-    """Quick liveness check — useful for load balancers."""
-    return {"status": "ok", "fqdn": settings.mdm_server_fqdn}
+    """Liveness check."""
+    return {"status": "ok"}
 
 
 @app.get("/admin/devices")
@@ -98,14 +107,21 @@ async def admin_list_devices():
     ]
 
 
+@app.get("/admin/devices/{device_id}/compliance")
+async def admin_device_compliance(device_id: str):
+    """
+    Show baseline compliance state for a single device.
+    Returns per-policy status so you can see exactly which CSPs
+    have been applied, are pending, or failed.
+    """
+    return await get_device_compliance(device_id)
+
+
 @app.get("/admin/ca-cert")
 async def admin_ca_cert():
-    """Download the CA certificate in PEM format for distribution to devices."""
+    """Download the CA certificate (PEM) for distribution to devices."""
     return Response(
         content=ca.ca_cert_pem(),
         media_type="application/x-pem-file",
         headers={"Content-Disposition": "attachment; filename=mdm-ca.crt"},
     )
-
-# late import to avoid circular at module level
-from fastapi.responses import Response
